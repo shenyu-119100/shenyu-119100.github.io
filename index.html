@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>二十一点</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{margin:0;height:100%;overflow:hidden;background:#060a09;color:#e8eee9;
+font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;
+-webkit-user-select:none;user-select:none;}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;
+background:radial-gradient(120% 80% at 50% 40%,#123a2f 0%,#0a1c17 48%,#050807 100%);}
+
+.top{display:flex;justify-content:space-between;align-items:center;
+padding:calc(env(safe-area-inset-top,0px) + 24px) 24px 0;flex:none;}
+.top .grp{display:flex;align-items:baseline;}
+.k{font-size:10.5px;letter-spacing:.22em;color:#5f7a6e;font-weight:600;}
+.v{font-size:21px;font-weight:250;margin-left:9px;font-variant-numeric:tabular-nums;color:#eaf3ee;}
+.rt{display:flex;align-items:center;gap:11px;}
+.rec{font-size:11px;color:#4f6a5f;letter-spacing:.1em;font-variant-numeric:tabular-nums;}
+#reset{padding:7px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.13);
+background:rgba(255,255,255,.05);color:#8fb0a2;font-size:11px;letter-spacing:.14em;font-family:inherit;}
+#reset:active{background:rgba(255,255,255,.12);}
+
+.hand{display:flex;justify-content:center;align-items:center;padding:0 14px;flex:none;}
+.dealer{min-height:96px;}
+.player{min-height:96px;}
+
+.card{width:57px;height:80px;border-radius:9px;background:#f6f3ea;position:relative;
+box-shadow:0 8px 20px rgba(0,0,0,.5);flex:none;}
+.card+.card{margin-left:-15px;}
+.card{animation:pop .22s cubic-bezier(.3,1.4,.5,1);}
+@keyframes pop{from{transform:translateY(-14px) scale(.9);opacity:0;}to{transform:none;opacity:1;}}
+.card.back{background:linear-gradient(135deg,#1e3d55,#15293a);}
+.card.back::after{content:'';position:absolute;inset:5px;border-radius:5px;
+background:repeating-linear-gradient(45deg,#26485f 0 3px,#1a3348 3px 6px);}
+.corner{position:absolute;top:5px;left:6px;line-height:1.05;}
+.corner b{font-size:14px;font-weight:700;display:block;letter-spacing:-.03em;}
+.corner i{font-size:10.5px;font-style:normal;display:block;}
+.pip{position:absolute;right:6px;bottom:4px;font-size:23px;line-height:1;}
+.red{color:#cf332b;}
+.black{color:#1b1b1b;}
+
+.mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;}
+#msg{font-size:16.5px;letter-spacing:.12em;color:#9dc0b1;text-align:center;min-height:22px;font-weight:500;}
+#sub2{font-size:11.5px;letter-spacing:.16em;color:#456354;min-height:16px;}
+
+.bottom{flex:none;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 20px);}
+.pvline{display:flex;justify-content:center;align-items:baseline;padding:0 0 14px;}
+.btns{display:flex;gap:10px;padding:0 18px;}
+.btns button{flex:1;padding:17px 0;border-radius:16px;border:none;
+font-size:15px;font-weight:600;letter-spacing:.16em;font-family:inherit;}
+#hit{background:linear-gradient(160deg,#63e8c5,#31bd9a);color:#032a21;}
+#stand{background:#16241e;color:#93aca1;border:1px solid rgba(255,255,255,.09);}
+#again{background:linear-gradient(160deg,#63e8c5,#31bd9a);color:#032a21;display:none;}
+button:disabled{opacity:.3;}
+button:active{transform:scale(.98);}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <div class="grp"><span class="k">庄家</span><span class="v" id="dv">—</span></div>
+    <div class="rt"><div class="rec" id="rec">—</div><button id="reset">重开</button></div>
+  </div>
+
+  <div class="hand dealer" id="dh"></div>
+
+  <div class="mid">
+    <div id="msg">要牌，还是停</div>
+    <div id="sub2"></div>
+  </div>
+
+  <div class="hand player" id="ph"></div>
+
+  <div class="bottom">
+    <div class="pvline"><span class="k">你</span><span class="v" id="pv">—</span></div>
+    <div class="btns">
+      <button id="hit">要 牌</button>
+      <button id="stand">停 牌</button>
+      <button id="again">再来一局</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var SUITS=[{s:'\u2660',red:false},{s:'\u2665',red:true},{s:'\u2666',red:true},{s:'\u2663',red:false}];
+var RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+var KEY='bj_v1';
+
+var deck=[],player=[],dealer=[],st='player',holeHidden=true,gameId=0;
+var win=0,lose=0,draw=0;
+
+try{
+  var raw=localStorage.getItem(KEY);
+  if(raw){ var r=JSON.parse(raw); if(r&&typeof r.win==='number'){win=r.win;lose=r.lose;draw=r.draw;} }
+}catch(e){}
+
+var $=function(id){return document.getElementById(id);};
+var dh=$('dh'),ph=$('ph'),dv=$('dv'),pv=$('pv'),msg=$('msg'),sub2=$('sub2'),rec=$('rec');
+var hitBtn=$('hit'),standBtn=$('stand'),againBtn=$('again');
+
+function persist(){
+  try{ localStorage.setItem(KEY,JSON.stringify({win:win,lose:lose,draw:draw})); }catch(e){}
+  rec.textContent=win+' 胜 · '+lose+' 负'+(draw?(' · '+draw+' 平'):'');
+}
+
+function makeDeck(){
+  var d=[];
+  for(var i=0;i<SUITS.length;i++){
+    for(var j=0;j<RANKS.length;j++){
+      d.push({r:RANKS[j],s:SUITS[i].s,red:SUITS[i].red});
+    }
+  }
+  for(var k=d.length-1;k>0;k--){
+    var m=Math.floor(Math.random()*(k+1));
+    var t=d[k];d[k]=d[m];d[m]=t;
+  }
+  return d;
+}
+
+function score(h){
+  var s=0,a=0;
+  for(var i=0;i<h.length;i++){
+    var c=h[i];
+    if(c.r==='A'){ a++; s+=11; }
+    else if(c.r==='J'||c.r==='Q'||c.r==='K') s+=10;
+    else s+=parseInt(c.r,10);
+  }
+  while(s>21&&a>0){ s-=10; a--; }
+  return s;
+}
+
+function cardEl(c,hide){
+  var d=document.createElement('div');
+  d.className='card';
+  if(hide){ d.className+=' back'; return d; }
+  d.className+=c.red?' red':' black';
+  var cor=document.createElement('div');
+  cor.className='corner';
+  var b=document.createElement('b');b.textContent=c.r;
+  var i2=document.createElement('i');i2.textContent=c.s;
+  cor.appendChild(b);cor.appendChild(i2);
+  var p=document.createElement('div');
+  p.className='pip';p.textContent=c.s;
+  d.appendChild(cor);d.appendChild(p);
+  return d;
+}
+
+function renderHand(el,cards,hideIdx){
+  el.innerHTML='';
+  for(var i=0;i<cards.length;i++){
+    el.appendChild(cardEl(cards[i], i===hideIdx));
+  }
+}
+
+function render(){
+  renderHand(dh,dealer,holeHidden?1:-1);
+  renderHand(ph,player,-1);
+  dv.textContent = holeHidden ? String(score([dealer[0]])) : String(score(dealer));
+  pv.textContent = String(score(player));
+}
+
+function setBtns(mode){
+  if(mode==='play'){
+    hitBtn.style.display='';standBtn.style.display='';againBtn.style.display='none';
+    hitBtn.disabled=false;standBtn.disabled=false;
+  } else {
+    hitBtn.style.display='none';standBtn.style.display='none';againBtn.style.display='';
+  }
+}
+
+function deal(){
+  gameId++;
+  deck=makeDeck();
+  player=[deck.pop(),deck.pop()];
+  dealer=[deck.pop(),deck.pop()];
+  holeHidden=true; st='player';
+  msg.textContent='要牌，还是停'; sub2.textContent='';
+  setBtns('play');
+  render();
+  if(score(player)===21){
+    msg.textContent='二十一点';
+    var g0=gameId;
+    setTimeout(function(){ if(g0===gameId) stand(); },420);
+  }
+}
+
+function hit(){
+  if(st!=='player') return;
+  player.push(deck.pop());
+  render();
+  var s=score(player);
+  if(s>21){
+    st='over';
+    msg.textContent='爆了';
+    sub2.textContent='超过 21';
+    lose++;persist();
+    holeHidden=false;
+    render();
+    setBtns('over');
+  } else if(s===21){
+    var g1=gameId;
+    setTimeout(function(){ if(g1===gameId) stand(); },320);
+  }
+}
+
+function stand(){
+  if(st!=='player') return;
+  st='dealer';
+  holeHidden=false;
+  render();
+  msg.textContent='庄家要牌…';
+  hitBtn.disabled=true;standBtn.disabled=true;
+  var g2=gameId;
+  setTimeout(function(){ dealerStep(g2); },520);
+}
+
+function dealerStep(g){
+  if(g!==gameId) return;
+  var d=score(dealer);
+  if(d<17){
+    dealer.push(deck.pop());
+    render();
+    setTimeout(function(){ dealerStep(g); },540);
+    return;
+  }
+  finish();
+}
+
+function finish(){
+  var p=score(player),d=score(dealer);
+  var label,sub='';
+  if(d>21){ label='庄家爆了'; win++; }
+  else if(p>d){ label='你赢'; win++; }
+  else if(p<d){ label='庄家赢'; lose++; }
+  else { label='平手'; draw++; }
+  sub = p+' 对 '+d;
+  msg.textContent=label;
+  sub2.textContent=sub;
+  st='over';
+  persist();
+  setBtns('over');
+  render();
+}
+
+hitBtn.addEventListener('click',hit);
+standBtn.addEventListener('click',stand);
+againBtn.addEventListener('click',deal);
+document.getElementById('reset').addEventListener('click',function(){ deal(); });
+
+persist();
+deal();
+})();
+</script>
+</body>
+</html>
